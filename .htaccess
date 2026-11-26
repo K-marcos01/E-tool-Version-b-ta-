@@ -1,5 +1,8 @@
 Options -Indexes
 
+RewriteEngine On
+RewriteRule ^Actions/add-to-cart\.php$ /add-to-cart.php [L]
+
 # Bloquer tout accès HTTP direct aux fichiers de configuration, SQL et Git
 RedirectMatch 403 ^/(config|database|\.git|\.env)(/.*)?$
 

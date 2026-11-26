@@ -277,7 +277,7 @@
             btn.innerHTML = '<span>Ajout...</span>';
 
             // ── Appel AJAX vers le backend ──
-            fetch('../Actions/add-to-cart.php', {
+            fetch('../add-to-cart.php', {
                 method : 'POST',
                 headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
                 body   : 'product_id=' + encodeURIComponent(productId) + '&quantity=1',
