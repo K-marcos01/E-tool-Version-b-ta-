@@ -1,17 +1,16 @@
 <?php
-/* Shop-detail.php — Page détail d'une boutique (sans base de données)
- URL : Shop-detail.php?id=<shop_id>
- Les données (boutique + produits) sont lues depuis :
- ../Data/shops-data.php
- Pour ajouter une boutique ou ses produits → modifier shops-data.php */
-session_start();
+require_once dirname(__DIR__) . '/config/security.php';
+init_secure_session();
+require_once __DIR__ . '/Shops-data.php';
 
-require_once './Shops-data.php';
-
-/* ── Validation du paramètre ?id= ── */
+/* ── Validation du paramètre ?id= (bascule sur la 1ère boutique si absent) ── */
 $shop_id = filter_input(INPUT_GET, 'id', FILTER_VALIDATE_INT, [
     'options' => ['min_range' => 1],
 ]);
+
+if (!$shop_id) {
+    $shop_id = getFirstShopId();
+}
 
 if (!$shop_id) {
     header('Location: ./Home.php');
@@ -22,7 +21,7 @@ if (!$shop_id) {
 $shop = getShopById($shop_id);
 
 if (!$shop) {
-    header('Location: Home.php');
+    header('Location: ./Home.php');
     exit();
 }
 

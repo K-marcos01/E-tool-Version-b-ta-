@@ -1,132 +1,118 @@
 <?php
-/**
- * auth-handler.php — Gestionnaire Login / Register
- * ════════════════════════════════════════════════════════════
- * Reçoit les formulaires de Login.php et Register.php (POST).
- * Actuellement : stockage en session (sans DB).
- * À remplacer plus tard par des requêtes PDO sur la table users.
- *
- * Actions supportées :
- *   - login    : vérifie les credentials, ouvre la session
- *   - register : crée un compte simulé, ouvre la session
- *   - logout   : détruit la session et redirige vers Login
- * ════════════════════════════════════════════════════════════
- */
-session_start();
+declare(strict_types=1);
 
-/* ── Sécurité : POST uniquement ── */
-if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    header('Location: ../Auth/Login.php');
+require_once __DIR__ . '/config/security.php';
+require_once __DIR__ . '/config/db.php';
+
+init_secure_session();
+
+/* Déconnexion rapide via GET si lien externe, sinon POST avec CSRF */
+if (isset($_GET['logout'])) {
+    $_SESSION = [];
+    if (ini_get('session.use_cookies')) {
+        $params = session_get_cookie_params();
+        setcookie(session_name(), '', time() - 42000, $params['path'], $params['domain'], $params['secure'], $params['httponly']);
+    }
+    session_destroy();
+    header('Location: /Auth/Login.php');
     exit();
 }
 
-$action      = $_POST['action']      ?? '';
-$redirect_to = $_POST['redirect_to'] ?? '../Int_Clients/Home.php';
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    header('Location: /Auth/Login.php');
+    exit();
+}
 
-/* Nettoie la destination */
-$redirect_to = filter_var($redirect_to, FILTER_SANITIZE_URL);
+/* Vérification CSRF obligatoire sur toute requête POST */
+if (!csrf_verify($_POST['csrf_token'] ?? null)) {
+    $_SESSION['auth_error'] = 'Session expirée ou requête invalide (CSRF). Veuillez réessayer.';
+    header('Location: /Auth/Login.php');
+    exit();
+}
+
+$action      = $_POST['action'] ?? '';
+$redirect_to = safe_redirect_path($_POST['redirect_to'] ?? '/files/Home.php');
 
 /* ════════════════════════════════════════════════════════════
-   ACTION : LOGIN
+   ACTION : LOGOUT
+════════════════════════════════════════════════════════════ */
+if ($action === 'logout') {
+    $_SESSION = [];
+    if (ini_get('session.use_cookies')) {
+        $params = session_get_cookie_params();
+        setcookie(session_name(), '', time() - 42000, $params['path'], $params['domain'], $params['secure'], $params['httponly']);
+    }
+    session_destroy();
+    header('Location: /Auth/Login.php');
+    exit();
+}
+
+/* ════════════════════════════════════════════════════════════
+   ACTION : LOGIN (PDO + password_verify)
 ════════════════════════════════════════════════════════════ */
 if ($action === 'login') {
+    $email    = trim(strtolower($_POST['email'] ?? ''));
+    $password = $_POST['password'] ?? '';
 
-    $email    = trim($_POST['email']    ?? '');
-    $password = $_POST['password']      ?? '';
-    $remember = isset($_POST['remember']);
-
-    /* ── Validation basique ── */
-    if (empty($email) || empty($password)) {
+    if ($email === '' || $password === '') {
         $_SESSION['auth_error'] = 'Veuillez remplir tous les champs.';
-        header('Location: ../Auth/Login.php?redirect_to=' . urlencode($redirect_to));
+        header('Location: /Auth/Login.php?redirect_to=' . urlencode($redirect_to));
         exit();
     }
 
     if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
         $_SESSION['auth_error'] = 'Adresse e-mail invalide.';
-        header('Location: ../Auth/Login.php?redirect_to=' . urlencode($redirect_to));
+        header('Location: /Auth/Login.php?redirect_to=' . urlencode($redirect_to));
         exit();
     }
 
-    /*
-     * ══════════════════════════════════════════════════════
-     * TODO (phase DB) : remplacer ce bloc par une requête PDO
-     *
-     * $stmt = $pdo->prepare("SELECT * FROM users WHERE email = ? LIMIT 1");
-     * $stmt->execute([$email]);
-     * $user = $stmt->fetch(PDO::FETCH_ASSOC);
-     * if (!$user || !password_verify($password, $user['password'])) {
-     *     $_SESSION['auth_error'] = 'Email ou mot de passe incorrect.';
-     *     header('Location: ../Auth/Login.php'); exit();
-     * }
-     * ══════════════════════════════════════════════════════
-     *
-     * SIMULATION TEMPORAIRE (sans DB) :
-     * On accepte n'importe quelle combinaison valide et on crée
-     * une session utilisateur depuis les données saisies.
-     * Les comptes sont stockés en session jusqu'à ce que la DB soit prête.
-     */
+    try {
+        $pdo  = get_pdo();
+        $stmt = $pdo->prepare('SELECT id, name, email, phone, password_hash, role, avatar, created_at FROM users WHERE LOWER(email) = :email LIMIT 1');
+        $stmt->execute([':email' => $email]);
+        $user = $stmt->fetch();
 
-    /* Cherche le compte dans les comptes enregistrés en session */
-    $accounts = $_SESSION['registered_accounts'] ?? [];
-    $found    = null;
-
-    foreach ($accounts as $account) {
-        if (strtolower($account['email']) === strtolower($email)) {
-            if (password_verify($password, $account['password_hash'])) {
-                $found = $account;
-                break;
-            }
+        if (!$user || !password_verify($password, $user['password_hash'])) {
+            $_SESSION['auth_error'] = 'Email ou mot de passe incorrect.';
+            header('Location: /Auth/Login.php?redirect_to=' . urlencode($redirect_to));
+            exit();
         }
-    }
 
-    if (!$found) {
-        $_SESSION['auth_error'] = 'Email ou mot de passe incorrect.';
-        header('Location: ../Auth/Login.php?redirect_to=' . urlencode($redirect_to));
+        session_regenerate_id(true);
+        $_SESSION['user_id']     = (int)$user['id'];
+        $_SESSION['user_name']   = $user['name'];
+        $_SESSION['user_email']  = $user['email'];
+        $_SESSION['user_role']   = $user['role'];
+        $_SESSION['user_phone']  = $user['phone'] ?? '';
+        $_SESSION['user_avatar'] = $user['avatar'] ?? '';
+        $_SESSION['user_since']  = date('Y', strtotime($user['created_at']));
+
+        header('Location: ' . $redirect_to);
+        exit();
+    } catch (Throwable $e) {
+        error_log('[E-tool Login] ' . $e->getMessage());
+        $_SESSION['auth_error'] = 'Erreur technique de connexion à la base de données.';
+        header('Location: /Auth/Login.php?redirect_to=' . urlencode($redirect_to));
         exit();
     }
-
-    /* Ouvre la session utilisateur */
-    session_regenerate_id(true);
-    $_SESSION['user_id']     = $found['id'];
-    $_SESSION['user_name']   = $found['name'];
-    $_SESSION['user_email']  = $found['email'];
-    $_SESSION['user_role']   = $found['role'];
-    $_SESSION['user_phone']  = $found['phone']  ?? '';
-    $_SESSION['user_avatar'] = $found['avatar'] ?? '';
-    $_SESSION['user_since']  = $found['since']  ?? date('Y');
-
-    /* Cookie "remember me" (30 jours) */
-    if ($remember) {
-        $token = bin2hex(random_bytes(32));
-        setcookie('remember_token', $token, time() + 30 * 86400, '/', '', false, true);
-    }
-
-    header('Location: ' . $redirect_to);
-    exit();
 }
 
-
 /* ════════════════════════════════════════════════════════════
-   ACTION : REGISTER
+   ACTION : REGISTER (PDO + password_hash)
 ════════════════════════════════════════════════════════════ */
 if ($action === 'register') {
-
-    $name     = trim($_POST['name']             ?? '');
+    $name     = trim($_POST['name'] ?? '');
     $email    = trim(strtolower($_POST['email'] ?? ''));
-    $phone    = trim($_POST['phone']            ?? '');
-    $password = $_POST['password']              ?? '';
-    $confirm  = $_POST['password_confirm']      ?? '';
-    $role     = in_array($_POST['role'] ?? '', ['client', 'vendor']) ? $_POST['role'] : 'client';
+    $phone    = trim($_POST['phone'] ?? '');
+    $password = $_POST['password'] ?? '';
+    $confirm  = $_POST['password_confirm'] ?? '';
+    $role     = in_array($_POST['role'] ?? '', ['client', 'vendor'], true) ? $_POST['role'] : 'client';
     $terms    = isset($_POST['terms']);
 
-    /* Sauvegarde pour re-remplissage en cas d'erreur */
     $_SESSION['auth_old'] = ['name' => $name, 'email' => $email, 'phone' => $phone];
 
-    /* ── Validations ── */
     $errors = [];
-
-    if (empty($name) || strlen($name) < 2) {
+    if (mb_strlen($name) < 2) {
         $errors[] = 'Le nom doit contenir au moins 2 caractères.';
     }
     if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
@@ -142,79 +128,60 @@ if ($action === 'register') {
         $errors[] = 'Veuillez accepter les conditions d\'utilisation.';
     }
 
-    /* Vérifie si l'email est déjà utilisé */
-    $accounts = $_SESSION['registered_accounts'] ?? [];
-    foreach ($accounts as $acc) {
-        if (strtolower($acc['email']) === $email) {
-            $errors[] = 'Cette adresse e-mail est déjà utilisée.';
-            break;
-        }
-    }
-
     if (!empty($errors)) {
         $_SESSION['auth_error'] = implode(' ', $errors);
-        header('Location: ../Auth/Register.php?redirect_to=' . urlencode($redirect_to));
+        header('Location: /Auth/Register.php?redirect_to=' . urlencode($redirect_to));
         exit();
     }
 
-    /*
-     * TODO (phase DB) : remplacer par INSERT INTO users ...
-     * $hash = password_hash($password, PASSWORD_BCRYPT);
-     * $stmt = $pdo->prepare("INSERT INTO users (name, email, phone, password, role) VALUES (?, ?, ?, ?, ?)");
-     * $stmt->execute([$name, $email, $phone, $hash, $role]);
-     * $userId = $pdo->lastInsertId();
-     */
+    try {
+        $pdo = get_pdo();
 
-    /* Crée le nouveau compte en mémoire (session) */
-    $newId   = count($accounts) + 1;
-    $newUser = [
-        'id'            => $newId,
-        'name'          => $name,
-        'email'         => $email,
-        'phone'         => $phone,
-        'role'          => $role,
-        'avatar'        => '',
-        'since'         => date('Y'),
-        'password_hash' => password_hash($password, PASSWORD_BCRYPT),
-    ];
+        $check = $pdo->prepare('SELECT id FROM users WHERE LOWER(email) = :email LIMIT 1');
+        $check->execute([':email' => $email]);
+        if ($check->fetch()) {
+            $_SESSION['auth_error'] = 'Cette adresse e-mail est déjà utilisée.';
+            header('Location: /Auth/Register.php?redirect_to=' . urlencode($redirect_to));
+            exit();
+        }
 
-    $_SESSION['registered_accounts'][] = $newUser;
+        $hash = password_hash($password, PASSWORD_BCRYPT);
+        $insert = $pdo->prepare(
+            'INSERT INTO users (name, email, phone, password_hash, role)
+             VALUES (:name, :email, :phone, :hash, :role)
+             RETURNING id'
+        );
+        $insert->execute([
+            ':name'  => $name,
+            ':email' => $email,
+            ':phone' => $phone !== '' ? $phone : null,
+            ':hash'  => $hash,
+            ':role'  => $role,
+        ]);
 
-    /* Connexion automatique après inscription */
-    session_regenerate_id(true);
-    $_SESSION['user_id']     = $newUser['id'];
-    $_SESSION['user_name']   = $newUser['name'];
-    $_SESSION['user_email']  = $newUser['email'];
-    $_SESSION['user_role']   = $newUser['role'];
-    $_SESSION['user_phone']  = $newUser['phone'];
-    $_SESSION['user_avatar'] = '';
-    $_SESSION['user_since']  = $newUser['since'];
+        $newId = (int)$insert->fetchColumn();
 
-    unset($_SESSION['auth_old']);
+        session_regenerate_id(true);
+        $_SESSION['user_id']     = $newId;
+        $_SESSION['user_name']   = $name;
+        $_SESSION['user_email']  = $email;
+        $_SESSION['user_role']   = $role;
+        $_SESSION['user_phone']  = $phone;
+        $_SESSION['user_avatar'] = '';
+        $_SESSION['user_since']  = date('Y');
 
-    /* Message de bienvenue */
-    $_SESSION['auth_success'] = 'Bienvenue ' . htmlspecialchars($name) . ' ! Votre compte a été créé.';
+        unset($_SESSION['auth_old']);
+        $_SESSION['auth_success'] = 'Bienvenue ' . $name . ' ! Votre compte a été créé.';
 
-    header('Location: ' . $redirect_to);
-    exit();
+        header('Location: ' . $redirect_to);
+        exit();
+    } catch (Throwable $e) {
+        error_log('[E-tool Register] ' . $e->getMessage());
+        $_SESSION['auth_error'] = 'Impossible de créer le compte pour le moment.';
+        header('Location: /Auth/Register.php?redirect_to=' . urlencode($redirect_to));
+        exit();
+    }
 }
 
-
-/* ════════════════════════════════════════════════════════════
-   ACTION : LOGOUT (GET ou POST)
-════════════════════════════════════════════════════════════ */
-if ($action === 'logout' || isset($_GET['logout'])) {
-    /* Conserve uniquement les comptes enregistrés */
-    $accounts = $_SESSION['registered_accounts'] ?? [];
-    session_destroy();
-    session_start();
-    $_SESSION['registered_accounts'] = $accounts;
-
-    setcookie('remember_token', '', time() - 3600, '/');
-    header('Location: ../Auth/Login.php');
-    exit();
-}
-
-/* Action inconnue → retour login */
-header('Location: ../Auth/Login.php');
+header('Location: /Auth/Login.php');
 exit();

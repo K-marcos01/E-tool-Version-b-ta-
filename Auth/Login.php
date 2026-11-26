@@ -1,19 +1,17 @@
 <?php
-/**
- * Login.php — Page de connexion E-tool
- * Situé dans : /Login & Register/Login.php
- */
-session_start();
+require_once dirname(__DIR__) . '/config/security.php';
+init_secure_session();
 
 if (isset($_SESSION['user_id'])) {
-    header('Location: ../Int_Clients/Home.php');
+    header('Location: /files/Home.php');
     exit();
 }
 
-$redirect = htmlspecialchars($_GET['redirect_to'] ?? '../Int_Clients/Home.php', ENT_QUOTES);
+$redirect = safe_redirect_path($_GET['redirect_to'] ?? '/files/Home.php');
 $error    = $_SESSION['auth_error']   ?? '';
 $success  = $_SESSION['auth_success'] ?? '';
 unset($_SESSION['auth_error'], $_SESSION['auth_success']);
+$logoUrl  = '../Img/' . rawurlencode("Dynamic 'E' Logo for E-tool Project.png");
 ?>
 <!DOCTYPE html>
 <html lang="fr">
@@ -29,23 +27,19 @@ unset($_SESSION['auth_error'], $_SESSION['auth_success']);
 <body class="auth-page">
 
 <div class="auth-split">
-
-    <!-- ════ Colonne visuelle ════ -->
     <div class="auth-visual">
         <img src="https://images.unsplash.com/photo-1556742049-0cfed4f6a45d?q=80&w=900"
              alt="E-tool marketplace" class="auth-visual__img">
         <div class="auth-visual__overlay"></div>
 
         <div class="auth-visual__content">
-            <!-- Logo -->
-            <a href="../Int_Clients/Home.php" class="auth-logo">
+            <a href="../files/Home.php" class="auth-logo">
                 <span class="auth-logo__box">
-                    <img src="../Img/Dynamic 'E' Logo for E-tool Project.png" alt="E-tool">
+                    <img src="<?php echo e($logoUrl); ?>" alt="E-tool">
                 </span>
                 <span class="auth-logo__text">E<span style="color:#F97316;">-</span>tool</span>
             </a>
 
-            <!-- Titre central -->
             <div class="auth-visual__middle">
                 <h2 class="auth-visual__title">
                     La marketplace des<br><span>créateurs locaux</span>
@@ -53,13 +47,12 @@ unset($_SESSION['auth_error'], $_SESSION['auth_success']);
                 <p class="auth-visual__sub">
                     Parcourez librement les boutiques de nos artisans. Connectez-vous pour commander, suivre vos achats et écrire aux vendeurs.
                 </p>
-                <a href="../Int_Clients/Home.php" class="auth-guest-link">
+                <a href="../files/Home.php" class="auth-guest-link">
                     <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
                     Continuer sans compte
                 </a>
             </div>
 
-            <!-- Citation -->
             <div class="auth-visual__quote">
                 <blockquote>"Chaque achat est une rencontre avec un savoir-faire."</blockquote>
                 <cite>— L'équipe E-tool</cite>
@@ -67,10 +60,8 @@ unset($_SESSION['auth_error'], $_SESSION['auth_success']);
         </div>
     </div>
 
-    <!-- ════ Colonne formulaire ════ -->
     <div class="auth-form-col">
         <div class="auth-card">
-
             <div class="auth-card__head">
                 <span class="auth-card__tag">Interface client</span>
                 <h1 class="auth-card__title">Bon retour 👋</h1>
@@ -82,7 +73,7 @@ unset($_SESSION['auth_error'], $_SESSION['auth_success']);
                 <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                     <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>
                 </svg>
-                <?php echo htmlspecialchars($error); ?>
+                <?php echo e($error); ?>
             </div>
             <?php endif; ?>
 
@@ -91,16 +82,15 @@ unset($_SESSION['auth_error'], $_SESSION['auth_success']);
                 <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                     <path d="M22 11.08V12a10 10 0 11-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/>
                 </svg>
-                <?php echo htmlspecialchars($success); ?>
+                <?php echo e($success); ?>
             </div>
             <?php endif; ?>
 
-            <form action="../Actions/auth-handler.php" method="POST"
-                  class="auth-form" id="login-form" novalidate>
+            <form action="../auth-handler.php" method="POST" class="auth-form" id="login-form" novalidate>
+                <input type="hidden" name="csrf_token"  value="<?php echo e(csrf_token()); ?>">
                 <input type="hidden" name="action"      value="login">
-                <input type="hidden" name="redirect_to" value="<?php echo $redirect; ?>">
+                <input type="hidden" name="redirect_to" value="<?php echo e($redirect); ?>">
 
-                <!-- Email -->
                 <div class="form-group">
                     <label class="form-label" for="login-email">Adresse e-mail</label>
                     <div class="form-input-wrap">
@@ -114,11 +104,9 @@ unset($_SESSION['auth_error'], $_SESSION['auth_success']);
                     <span class="form-error" id="err-email"></span>
                 </div>
 
-                <!-- Mot de passe -->
                 <div class="form-group">
                     <div class="form-label-row">
                         <label class="form-label" for="login-pwd">Mot de passe</label>
-                        <a href="#" class="form-forgot">Mot de passe oublié ?</a>
                     </div>
                     <div class="form-input-wrap">
                         <svg class="form-icon" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
@@ -135,7 +123,6 @@ unset($_SESSION['auth_error'], $_SESSION['auth_success']);
                     <span class="form-error" id="err-password"></span>
                 </div>
 
-                <!-- Se souvenir -->
                 <div class="form-check">
                     <input type="checkbox" id="remember" name="remember" class="form-checkbox">
                     <label for="remember" class="form-check-label">Se souvenir de moi</label>
@@ -153,11 +140,10 @@ unset($_SESSION['auth_error'], $_SESSION['auth_success']);
 
             <p class="auth-switch">
                 Pas encore de compte ?
-                <a href="./Register.php<?php echo ($redirect !== '../Int_Clients/Home.php') ? '?redirect_to='.urlencode($redirect) : ''; ?>">
+                <a href="./Register.php<?php echo ($redirect !== '/files/Home.php') ? '?redirect_to=' . urlencode($redirect) : ''; ?>">
                     Créer un compte gratuitement
                 </a>
             </p>
-
         </div>
     </div>
 </div>

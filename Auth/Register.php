@@ -1,20 +1,18 @@
 <?php
-/**
- * Register.php — Page d'inscription E-tool
- * Situé dans : /Login & Register/Register.php
- */
-session_start();
+require_once dirname(__DIR__) . '/config/security.php';
+init_secure_session();
 
 if (isset($_SESSION['user_id'])) {
-    header('Location: ../Int_Clients/Home.php');
+    header('Location: /files/Home.php');
     exit();
 }
 
-$redirect = htmlspecialchars($_GET['redirect_to'] ?? '../Int_Clients/Home.php', ENT_QUOTES);
-$error    = $_SESSION['auth_error']   ?? '';
+$redirect = safe_redirect_path($_GET['redirect_to'] ?? '/files/Home.php');
+$error    = $_SESSION['auth_error'] ?? '';
 unset($_SESSION['auth_error']);
 $old = $_SESSION['auth_old'] ?? [];
 unset($_SESSION['auth_old']);
+$logoUrl  = '../Img/' . rawurlencode("Dynamic 'E' Logo for E-tool Project.png");
 ?>
 <!DOCTYPE html>
 <html lang="fr">
@@ -30,17 +28,15 @@ unset($_SESSION['auth_old']);
 <body class="auth-page">
 
 <div class="auth-split auth-split--register">
-
-    <!-- ════ Colonne visuelle ════ -->
     <div class="auth-visual">
         <img src="https://images.unsplash.com/photo-1441986300917-64674bd600d8?q=80&w=900"
              alt="Artisans E-tool" class="auth-visual__img">
         <div class="auth-visual__overlay"></div>
 
         <div class="auth-visual__content">
-            <a href="../Int_Clients/Home.php" class="auth-logo">
+            <a href="../files/Home.php" class="auth-logo">
                 <span class="auth-logo__box">
-                    <img src="../Img/Dynamic 'E' Logo for E-tool Project.png" alt="E-tool">
+                    <img src="<?php echo e($logoUrl); ?>" alt="E-tool">
                 </span>
                 <span class="auth-logo__text">E<span style="color:#F97316;">-</span>tool</span>
             </a>
@@ -53,24 +49,12 @@ unset($_SESSION['auth_old']);
                     Créez un compte pour commander chez nos artisans locaux, suivre vos livraisons et communiquer directement avec les vendeurs.
                 </p>
                 <ul class="auth-perks">
-                    <li>
-                        <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg>
-                        Explorer les boutiques librement
-                    </li>
-                    <li>
-                        <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg>
-                        Commander dans plusieurs boutiques
-                    </li>
-                    <li>
-                        <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg>
-                        Suivi de livraison en temps réel
-                    </li>
-                    <li>
-                        <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg>
-                        Messagerie directe vendeurs
-                    </li>
+                    <li><svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg>Explorer les boutiques librement</li>
+                    <li><svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg>Commander dans plusieurs boutiques</li>
+                    <li><svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg>Suivi de livraison en temps réel</li>
+                    <li><svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg>Messagerie directe vendeurs</li>
                 </ul>
-                <a href="../Int_Clients/Home.php" class="auth-guest-link">
+                <a href="../files/Home.php" class="auth-guest-link">
                     <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
                     Explorer sans créer de compte
                 </a>
@@ -83,10 +67,8 @@ unset($_SESSION['auth_old']);
         </div>
     </div>
 
-    <!-- ════ Colonne formulaire ════ -->
     <div class="auth-form-col">
         <div class="auth-card auth-card--register">
-
             <div class="auth-card__head">
                 <span class="auth-card__tag">Inscription gratuite</span>
                 <h1 class="auth-card__title">Créer un compte</h1>
@@ -98,11 +80,10 @@ unset($_SESSION['auth_old']);
                 <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                     <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>
                 </svg>
-                <?php echo htmlspecialchars($error); ?>
+                <?php echo e($error); ?>
             </div>
             <?php endif; ?>
 
-            <!-- Sélecteur de rôle -->
             <div class="role-selector" id="role-selector">
                 <button type="button" class="role-btn active" data-role="client">
                     <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
@@ -120,13 +101,12 @@ unset($_SESSION['auth_old']);
                 </button>
             </div>
 
-            <form action="../Actions/auth-handler.php" method="POST"
-                  class="auth-form" id="register-form" novalidate>
+            <form action="../auth-handler.php" method="POST" class="auth-form" id="register-form" novalidate>
+                <input type="hidden" name="csrf_token"  value="<?php echo e(csrf_token()); ?>">
                 <input type="hidden" name="action"      value="register">
-                <input type="hidden" name="redirect_to" value="<?php echo $redirect; ?>">
+                <input type="hidden" name="redirect_to" value="<?php echo e($redirect); ?>">
                 <input type="hidden" name="role"        id="role-input" value="client">
 
-                <!-- Nom -->
                 <div class="form-group">
                     <label class="form-label" for="reg-name">Nom complet</label>
                     <div class="form-input-wrap">
@@ -135,13 +115,12 @@ unset($_SESSION['auth_old']);
                         </svg>
                         <input type="text" id="reg-name" name="name" class="form-input"
                                placeholder="Prénom Nom"
-                               value="<?php echo htmlspecialchars($old['name'] ?? ''); ?>"
+                               value="<?php echo e($old['name'] ?? ''); ?>"
                                autocomplete="name" required>
                     </div>
                     <span class="form-error" id="err-name"></span>
                 </div>
 
-                <!-- Email -->
                 <div class="form-group">
                     <label class="form-label" for="reg-email">Adresse e-mail</label>
                     <div class="form-input-wrap">
@@ -151,13 +130,12 @@ unset($_SESSION['auth_old']);
                         </svg>
                         <input type="email" id="reg-email" name="email" class="form-input"
                                placeholder="votre@email.com"
-                               value="<?php echo htmlspecialchars($old['email'] ?? ''); ?>"
+                               value="<?php echo e($old['email'] ?? ''); ?>"
                                autocomplete="email" required>
                     </div>
                     <span class="form-error" id="err-reg-email"></span>
                 </div>
 
-                <!-- Téléphone -->
                 <div class="form-group">
                     <label class="form-label" for="reg-phone">
                         Téléphone <span class="form-optional">(optionnel)</span>
@@ -168,12 +146,11 @@ unset($_SESSION['auth_old']);
                         </svg>
                         <input type="tel" id="reg-phone" name="phone" class="form-input"
                                placeholder="+242 06 XXX XX XX"
-                               value="<?php echo htmlspecialchars($old['phone'] ?? ''); ?>"
+                               value="<?php echo e($old['phone'] ?? ''); ?>"
                                autocomplete="tel">
                     </div>
                 </div>
 
-                <!-- Mot de passe -->
                 <div class="form-group">
                     <label class="form-label" for="reg-pwd">Mot de passe</label>
                     <div class="form-input-wrap">
@@ -197,7 +174,6 @@ unset($_SESSION['auth_old']);
                     <span class="form-error" id="err-pwd"></span>
                 </div>
 
-                <!-- Confirmation -->
                 <div class="form-group">
                     <label class="form-label" for="reg-confirm">Confirmer le mot de passe</label>
                     <div class="form-input-wrap">
@@ -215,7 +191,6 @@ unset($_SESSION['auth_old']);
                     <span class="form-error" id="err-confirm"></span>
                 </div>
 
-                <!-- CGV -->
                 <div class="form-check">
                     <input type="checkbox" id="terms" name="terms" class="form-checkbox" required>
                     <label for="terms" class="form-check-label">
@@ -236,14 +211,12 @@ unset($_SESSION['auth_old']);
 
             <p class="auth-switch">
                 Déjà un compte ?
-                <a href="./Login.php<?php echo ($redirect !== '../Int_Clients/Home.php') ? '?redirect_to='.urlencode($redirect) : ''; ?>">
+                <a href="./Login.php<?php echo ($redirect !== '/files/Home.php') ? '?redirect_to=' . urlencode($redirect) : ''; ?>">
                     Se connecter
                 </a>
             </p>
-
         </div>
     </div>
-
 </div>
 
 <script src="../assets/Js/Auth/auth.js"></script>
