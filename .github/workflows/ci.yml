@@ -1,0 +1,124 @@
+name: CI — E-Tool
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  quality-and-tests:
+    name: Qualité PHP & Tests PostgreSQL 16
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: etool_test
+          POSTGRES_USER: etool
+          POSTGRES_PASSWORD: etool_test_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U etool -d etool_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@v4
+
+      - name: Vérifier l'absence de fichier .env versionné
+        run: |
+          if git ls-files --error-unmatch .env >/dev/null 2>&1; then
+            echo "Erreur : .env ne doit jamais être suivi par Git."
+            exit 1
+          fi
+
+      - name: Installer PHP 8.3 (pdo_pgsql, mbstring)
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.3"
+          extensions: pdo_pgsql, mbstring
+
+      - name: Linting syntaxique PHP
+        run: |
+          find . -name "*.php" -not -path "./.git/*" -print0 | xargs -0 -n1 php -l
+
+      - name: Charger le schéma PostgreSQL deux fois (test d'idempotence)
+        env:
+          PGPASSWORD: etool_test_password
+        run: |
+          psql -h 127.0.0.1 -U etool -d etool_test -v ON_ERROR_STOP=1 -f database/schema.sql
+          psql -h 127.0.0.1 -U etool -d etool_test -v ON_ERROR_STOP=1 -f database/schema.sql
+
+      - name: Exécuter la suite de tests unitaires et d'intégration
+        env:
+          DATABASE_URL: "postgres://etool:etool_test_password@127.0.0.1:5432/etool_test?sslmode=disable"
+        run: php tests/run_tests.php
+
+  build-docker:
+    name: Build Docker & Smoke Tests HTTP
+    runs-on: ubuntu-latest
+    needs: quality-and-tests
+
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@v4
+
+      - name: Construire l'image Docker
+        run: docker build -t etool-app:ci .
+
+      - name: Démarrer PostgreSQL + E-Tool et vérifier /health.php et .htaccess
+        run: |
+          docker network create etool-ci-net
+
+          docker run -d --name etool-ci-db --network etool-ci-net \
+            -e POSTGRES_DB=etool \
+            -e POSTGRES_USER=etool \
+            -e POSTGRES_PASSWORD=etool_ci_pass \
+            -v "${{ github.workspace }}/database/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro" \
+            postgres:16-alpine
+
+          for i in $(seq 1 20); do
+            if docker exec etool-ci-db pg_isready -U etool -d etool >/dev/null 2>&1; then
+              break
+            fi
+            sleep 1
+          done
+
+          docker run -d --name etool-ci-app --network etool-ci-net \
+            -p 8080:8080 \
+            -e PORT=8080 \
+            -e DATABASE_URL="postgres://etool:etool_ci_pass@etool-ci-db:5432/etool?sslmode=disable" \
+            etool-app:ci
+
+          for i in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:8080/health.php | grep -q '"status":"ok"'; then
+              echo "Healthcheck OK"
+              break
+            fi
+            if [ "$i" -eq 20 ]; then
+              docker logs etool-ci-app
+              exit 1
+            fi
+            sleep 1
+          done
+
+          # Vérifie que .htaccess bloque bien les dossiers sensibles en 403
+          for path in "/config/db.php" "/database/schema.sql"; do
+            code=$(curl -s -o /dev/null -w "%{http_code}" "http://127.0.0.1:8080${path}")
+            echo "${path} -> HTTP ${code}"
+            if [ "$code" != "403" ]; then
+              echo "Erreur : ${path} devrait renvoyer 403"
+              exit 1
+            fi
+          done
+
+      - name: Nettoyer les conteneurs CI
+        if: always()
+        run: |
+          docker rm -f etool-ci-app etool-ci-db >/dev/null 2>&1 || true
+          docker network rm etool-ci-net >/dev/null 2>&1 || true
