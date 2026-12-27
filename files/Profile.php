@@ -11,7 +11,8 @@ if (!isset($_SESSION['user_id'])) {
     exit();
 }
 
-$userId = (int)$_SESSION['user_id'];$pdo    = get_pdo();
+$userId = (int)$_SESSION['user_id'];
+$pdo    = get_pdo();
 
 /* TRAITEMENT POST : MISE À JOUR DU PROFIL (CSRF + PDO) */
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -22,12 +23,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     if (($_POST['action'] ?? '') === 'update_profile') {
-        $name        = trim($_POST['name'] ?? '');
-        $email       = trim(strtolower($_POST['email'] ?? ''));
-        $phone       = trim($_POST['phone'] ?? '');
-        $address     = trim($_POST['address'] ?? '');
-        $pwdCurrent  =$_POST['password_current'] ?? '';
-        $pwdNew      =$_POST['password_new'] ?? '';
+        $name       = trim($_POST['name'] ?? '');
+        $email      = trim(strtolower($_POST['email'] ?? ''));
+        $phone      = trim($_POST['phone'] ?? '');
+        $address    = trim($_POST['address'] ?? '');
+        $pwdCurrent = $_POST['password_current'] ?? '';
+        $pwdNew     = $_POST['password_new'] ?? '';
 
         $errors = [];
         if (mb_strlen($name) < 2) {
@@ -52,47 +53,54 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $newHash = password_hash($pwdNew, PASSWORD_BCRYPT);
                 }
             }
-                    $newHash = password_hash($pwdNew, PASSWORD_BCRYPT);
-                }
-            }
         }
 
         if (empty($errors)) {
             try {
-                $checkEmail = $pdo->prepare('SELECT id FROM users WHERE LOWER(email) = :email AND id <> :id LIMIT 1');$checkEmail->execute([':email' => $email, ':id' =>$userId]);
+                $checkEmail = $pdo->prepare('SELECT id FROM users WHERE LOWER(email) = :email AND id <> :id LIMIT 1');
+                $checkEmail->execute([':email' => $email, ':id' => $userId]);
 
-                if ($checkEmail->fetch()) {$errors[] = 'Cette adresse e-mail est déjà utilisée par un autre compte.';
+                if ($checkEmail->fetch()) {
+                    $errors[] = 'Cette adresse e-mail est déjà utilisée par un autre compte.';
                 } else {
-                    if ($newHash !== null) {$update = $pdo->prepare( 'UPDATE users SET name = :name, email = :email, phone = :phone, password_hash = :hash WHERE id = :id' );$update->execute([
+                    if ($newHash !== null) {
+                        $update = $pdo->prepare(
+                            'UPDATE users SET name = :name, email = :email, phone = :phone, password_hash = :hash WHERE id = :id'
+                        );
+                        $update->execute([
                             ':name'  => $name,
                             ':email' => $email,
-                            ':phone' => $phone !== '' ?$phone : null,
+                            ':phone' => $phone !== '' ? $phone : null,
                             ':hash'  => $newHash,
                             ':id'    => $userId,
                         ]);
                         session_regenerate_id(true);
                     } else {
-                        $update = $pdo->prepare( 'UPDATE users SET name = :name, email = :email, phone = :phone WHERE id = :id' );$update->execute([
+                        $update = $pdo->prepare(
+                            'UPDATE users SET name = :name, email = :email, phone = :phone WHERE id = :id'
+                        );
+                        $update->execute([
                             ':name'  => $name,
                             ':email' => $email,
-                            ':phone' => $phone !== '' ?$phone : null,
+                            ':phone' => $phone !== '' ? $phone : null,
                             ':id'    => $userId,
                         ]);
                     }
 
-                    $_SESSION['user_name']    =$name;
-                    $_SESSION['user_email']   =$email;
-                    $_SESSION['user_phone']   =$phone;
-                    $_SESSION['user_address'] =$address;
+                    $_SESSION['user_name']       = $name;
+                    $_SESSION['user_email']      = $email;
+                    $_SESSION['user_phone']      = $phone;
+                    $_SESSION['user_address']    = $address;
                     $_SESSION['profile_success'] = 'Vos informations ont été mises à jour.';
                 }
             } catch (Throwable $e) {
-                error_log('[E-tool Profile] ' . $e->getMessage());$errors[] = 'Erreur technique lors de la mise à jour du profil.';
+                error_log('[E-tool Profile] ' . $e->getMessage());
+                $errors[] = 'Erreur technique lors de la mise à jour du profil.';
             }
         }
 
         if (!empty($errors)) {
-            $_SESSION['profile_error'] = implode(' ',$errors);
+            $_SESSION['profile_error'] = implode(' ', $errors);
         }
 
         header('Location: /files/Profile.php');
@@ -113,41 +121,43 @@ $user = [
 
 $isVendor = ($user['role'] === 'vendor');
 
-$ordersStmt =$pdo->prepare(
+$ordersStmt = $pdo->prepare(
     'SELECT order_number, status, total_amount, created_at
      FROM orders
      WHERE user_id = :uid
      ORDER BY created_at DESC'
 );
-$ordersStmt->execute([':uid' =>$userId]);
-$orders =$ordersStmt->fetchAll();
+$ordersStmt->execute([':uid' => $userId]);
+$orders = $ordersStmt->fetchAll();
 
 $myShop = null;
 if ($isVendor) {
-    $shopStmt =$pdo->prepare(
+    $shopStmt = $pdo->prepare(
         'SELECT id, name, description, location, banner_image, avatar_image, rating, is_open
          FROM shops
          WHERE user_id = :uid AND is_active = TRUE
          ORDER BY id ASC
          LIMIT 1'
     );
-    $shopStmt->execute([':uid' =>$userId]);
-    $shopRow =$shopStmt->fetch();
-    if ($shopRow) {$defaultImg = '../Img/' . rawurlencode("Dynamic 'E' Logo for E-tool Project.png");
+    $shopStmt->execute([':uid' => $userId]);
+    $shopRow = $shopStmt->fetch();
+    if ($shopRow) {
+        $defaultImg = '../Img/' . rawurlencode("Dynamic 'E' Logo for E-tool Project.png");
         $myShop = [
             'id'          => (int)$shopRow['id'],
             'name'        => $shopRow['name'],
             'description' => $shopRow['description'] ?? '',
             'location'    => $shopRow['location'] ?? 'Pointe-Noire, Congo',
             'banner'      => $shopRow['banner_image'] ?: '../Img/HOME.jpeg',
-            'avatar'      => $shopRow['avatar_image'] ?:$defaultImg,
+            'avatar'      => $shopRow['avatar_image'] ?: $defaultImg,
             'rating'      => (float)$shopRow['rating'],
             'is_open'     => (bool)$shopRow['is_open'],
         ];
     }
 }
 
-$messages = $_SESSION['messages'] ?? [];$cartQty  = isset($_SESSION['cart']) ? array_sum(array_column($_SESSION['cart'], 'qty')) : 0;
+$messages = $_SESSION['messages'] ?? [];
+$cartQty  = isset($_SESSION['cart']) ? array_sum(array_column($_SESSION['cart'], 'qty')) : 0;
 
 $stats = [
     'orders'   => count($orders),
@@ -155,9 +165,9 @@ $stats = [
     'messages' => count($messages),
 ];
 
-$success =$_SESSION['profile_success'] ?? '';
-$error   =$_SESSION['profile_error']   ?? '';
-unset($_SESSION['profile_success'],$_SESSION['profile_error']);
+$success = $_SESSION['profile_success'] ?? '';
+$error   = $_SESSION['profile_error']   ?? '';
+unset($_SESSION['profile_success'], $_SESSION['profile_error']);
 
 $statusLabels = [
     'pending'    => 'En attente',
