@@ -6,6 +6,13 @@ init_secure_session();
 
 require_once __DIR__ . '/Shops-data.php';
 
+try {
+    $SHOPS_DATA = getAllShops();
+} catch (Throwable $e) {
+    error_log('[E-tool Contact] ' . $e->getMessage());
+    $SHOPS_DATA = [];
+}
+
 /* TRAITEMENT POST : ENVOI DU FORMULAIRE DE CONTACT (CSRF) */
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!csrf_verify($_POST['csrf_token'] ?? null)) {

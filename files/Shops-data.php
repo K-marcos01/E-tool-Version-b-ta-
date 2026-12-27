@@ -196,13 +196,3 @@ function getCategoriesFromProducts(array $products): array
     }
     return array_values($map);
 }
-
-/* Compatibilité ascendante avec les pages qui lisent $SHOPS_DATA / $PRODUCTS_DATA */
-try {
-    $SHOPS_DATA    = getAllShops();
-    $PRODUCTS_DATA = getAllProducts();
-} catch (Throwable $e) {
-    error_log('[E-tool Shops-data] ' . $e->getMessage());
-    $SHOPS_DATA    = [];
-    $PRODUCTS_DATA = [];
-}

@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/config/security.php';
 require_once dirname(__DIR__) . '/config/db.php';
+require_once dirname(__DIR__) . '/config/order_service.php';
 init_secure_session();
 
 if (!isset($_SESSION['user_id'])) {
@@ -12,14 +13,12 @@ if (!isset($_SESSION['user_id'])) {
 
 require_once __DIR__ . '/Shops-data.php';
 
-$userId       = (int)$_SESSION['user_id'];
-$checkoutErr  = '';
-$checkoutOk   = $_SESSION['order_success'] ?? '';
+$userId      = (int)$_SESSION['user_id'];
+$checkoutErr = '';
+$checkoutOk  = $_SESSION['order_success'] ?? '';
 unset($_SESSION['order_success']);
 
-/* ════════════════════════════════════════════════════════════
-   TRAITEMENT POST : VIDER LE PANIER OU VALIDER LA COMMANDE (ACID)
-════════════════════════════════════════════════════════════ */
+/* TRAITEMENT POST : VIDER LE PANIER OU VALIDER LA COMMANDE (ACID) */
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!csrf_verify($_POST['csrf_token'] ?? null)) {
         $checkoutErr = 'Jeton de sécurité invalide. Veuillez recharger la page.';
@@ -37,117 +36,32 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $payment = trim($_POST['payment_method'] ?? 'Mobile Money');
             $note    = trim($_POST['note'] ?? '');
 
-            $allowedPayments = ['Mobile Money', 'Airtel Money', 'Carte bancaire', 'Paiement à la livraison'];
-            if (!in_array($payment, $allowedPayments, true)) {
-                $payment = 'Mobile Money';
-            }
+            try {
+                $pdo    = get_pdo();
+                $result = place_order_transaction(
+                    $pdo,
+                    $userId,
+                    $_SESSION['cart'],
+                    $address,
+                    $payment,
+                    $note
+                );
 
-            if (mb_strlen($address) < 5) {
-                $checkoutErr = 'Veuillez renseigner une adresse de livraison valide (quartier, ville).';
-            } else {
-                $pdo = get_pdo();
-                try {
-                    $pdo->beginTransaction();
-
-                    $subtotal   = 0.0;
-                    $shipping   = 2500.0;
-                    $validLines = [];
-
-                    /* Verrouillage pessimiste (FOR UPDATE) pour garantir la cohérence des stocks */
-                    $lockStmt = $pdo->prepare(
-                        'SELECT id, name, price, stock
-                         FROM products
-                         WHERE id = :id AND is_active = TRUE
-                         FOR UPDATE'
-                    );
-
-                    foreach ($_SESSION['cart'] as $cartItem) {
-                        $pid = (int)$cartItem['id'];
-                        $qty = max(1, (int)$cartItem['qty']);
-
-                        $lockStmt->execute([':id' => $pid]);
-                        $dbProd = $lockStmt->fetch();
-
-                        if (!$dbProd) {
-                            throw new RuntimeException('Un produit du panier n\'est plus disponible.');
-                        }
-                        if ((int)$dbProd['stock'] < $qty) {
-                            throw new RuntimeException('Stock insuffisant pour : ' . $dbProd['name']);
-                        }
-
-                        $unitPrice = (float)$dbProd['price'];
-                        $subtotal += $unitPrice * $qty;
-                        $validLines[] = [
-                            'product_id' => $pid,
-                            'quantity'   => $qty,
-                            'unit_price' => $unitPrice,
-                        ];
-                    }
-
-                    $totalAmount = $subtotal + $shipping;
-                    $orderRef    = 'CMD-' . date('Y') . '-' . strtoupper(bin2hex(random_bytes(3)));
-
-                    $insertOrder = $pdo->prepare(
-                        'INSERT INTO orders (order_number, user_id, total_amount, shipping_fee, status, payment_method, shipping_address, note)
-                         VALUES (:ref, :uid, :total, :ship, :status, :pay, :addr, :note)
-                         RETURNING id'
-                    );
-                    $insertOrder->execute([
-                        ':ref'    => $orderRef,
-                        ':uid'    => $userId,
-                        ':total'  => $totalAmount,
-                        ':ship'   => $shipping,
-                        ':status' => 'confirmed',
-                        ':pay'    => $payment,
-                        ':addr'   => $address,
-                        ':note'   => $note !== '' ? $note : null,
-                    ]);
-                    $orderId = (int)$insertOrder->fetchColumn();
-
-                    $insertItem = $pdo->prepare(
-                        'INSERT INTO order_items (order_id, product_id, quantity, unit_price)
-                         VALUES (:oid, :pid, :qty, :price)'
-                    );
-                    $updateStock = $pdo->prepare(
-                        'UPDATE products SET stock = stock - :qty, updated_at = CURRENT_TIMESTAMP WHERE id = :pid'
-                    );
-
-                    foreach ($validLines as $line) {
-                        $insertItem->execute([
-                            ':oid'   => $orderId,
-                            ':pid'   => $line['product_id'],
-                            ':qty'   => $line['quantity'],
-                            ':price' => $line['unit_price'],
-                        ]);
-                        $updateStock->execute([
-                            ':qty' => $line['quantity'],
-                            ':pid' => $line['product_id'],
-                        ]);
-                    }
-
-                    $pdo->commit();
-
-                    unset($_SESSION['cart']);
-                    $_SESSION['order_success'] = 'Commande #' . $orderRef . ' confirmée et enregistrée !';
-                    header('Location: /files/Orders.php?ref=' . urlencode($orderRef));
-                    exit();
-                } catch (Throwable $e) {
-                    if ($pdo->inTransaction()) {
-                        $pdo->rollBack();
-                    }
-                    error_log('[E-tool Order Transaction] ' . $e->getMessage());
-                    $checkoutErr = $e instanceof RuntimeException
-                        ? $e->getMessage()
-                        : 'Erreur lors de l\'enregistrement de la commande.';
-                }
+                unset($_SESSION['cart']);
+                $_SESSION['order_success'] = 'Commande #' . $result['order_number'] . ' confirmée et enregistrée !';
+                header('Location: /files/Orders.php?ref=' . urlencode($result['order_number']));
+                exit();
+            } catch (InvalidArgumentException|RuntimeException $e) {
+                $checkoutErr = $e->getMessage();
+            } catch (Throwable $e) {
+                error_log('[E-tool Order Transaction] ' . $e->getMessage());
+                $checkoutErr = 'Erreur lors de l\'enregistrement de la commande.';
             }
         }
     }
 }
 
-/* ════════════════════════════════════════════════════════════
-   LECTURE DES COMMANDES DEPUIS POSTGRESQL (PDO)
-════════════════════════════════════════════════════════════ */
+/* LECTURE DES COMMANDES EN 2 REQUÊTES (ZÉRO N+1) */
 $pdo = get_pdo();
 $ordersStmt = $pdo->prepare(
     'SELECT id, order_number, total_amount, shipping_fee, status, payment_method, shipping_address, note, created_at
@@ -158,22 +72,35 @@ $ordersStmt = $pdo->prepare(
 $ordersStmt->execute([':uid' => $userId]);
 $dbOrders = $ordersStmt->fetchAll();
 
-$itemsStmt = $pdo->prepare(
-    'SELECT oi.quantity, oi.unit_price, p.id AS product_id, p.name AS product_name, p.image AS product_image,
-            s.id AS shop_id, s.name AS shop_name, u.name AS vendor_name
-     FROM order_items oi
-     INNER JOIN products p ON p.id = oi.product_id
-     INNER JOIN shops s ON s.id = p.shop_id
-     INNER JOIN users u ON u.id = s.user_id
-     WHERE oi.order_id = :oid'
-);
+$itemsByOrder = [];
+if (!empty($dbOrders)) {
+    $orderIds     = array_map(static fn(array $row): int => (int)$row['id'], $dbOrders);
+    $placeholders = implode(',', array_fill(0, count($orderIds), '?'));
+
+    $itemsStmt = $pdo->prepare(
+        "SELECT oi.order_id, oi.quantity, oi.unit_price,
+                p.id AS product_id, p.name AS product_name, p.image AS product_image,
+                s.id AS shop_id, s.name AS shop_name, s.banner_image AS shop_banner,
+                u.name AS vendor_name
+         FROM order_items oi
+         INNER JOIN products p ON p.id = oi.product_id
+         INNER JOIN shops s ON s.id = p.shop_id
+         INNER JOIN users u ON u.id = s.user_id
+         WHERE oi.order_id IN ({$placeholders})
+         ORDER BY oi.id ASC"
+    );
+    $itemsStmt->execute($orderIds);
+
+    foreach ($itemsStmt->fetchAll() as $row) {
+        $itemsByOrder[(int)$row['order_id']][] = $row;
+    }
+}
 
 $orders = [];
 foreach ($dbOrders as $o) {
-    $itemsStmt->execute([':oid' => (int)$o['id']]);
-    $rawItems = $itemsStmt->fetchAll();
+    $rawItems = $itemsByOrder[(int)$o['id']] ?? [];
 
-    $items = [];
+    $items    = [];
     $subtotal = 0.0;
     foreach ($rawItems as $it) {
         $subtotal += (float)$it['unit_price'] * (int)$it['quantity'];
@@ -186,10 +113,10 @@ foreach ($dbOrders as $o) {
         ];
     }
 
-    $firstItem   = $rawItems[0] ?? [];
-    $createdTs   = strtotime($o['created_at']);
-    $deliveryTs  = strtotime($o['created_at'] . ' +4 days');
-    $status      = $o['status'];
+    $firstItem  = $rawItems[0] ?? [];
+    $createdTs  = strtotime($o['created_at']);
+    $deliveryTs = strtotime($o['created_at'] . ' +4 days');
+    $status     = $o['status'];
 
     $orders[] = [
         'ref'          => $o['order_number'],
@@ -199,6 +126,7 @@ foreach ($dbOrders as $o) {
         'status'       => $status,
         'shop_id'      => (int)($firstItem['shop_id'] ?? 1),
         'shop_name'    => $firstItem['shop_name'] ?? 'Boutique E-tool',
+        'shop_image'   => $firstItem['shop_banner'] ?: '../Img/HOME.jpeg',
         'vendor_name'  => $firstItem['vendor_name'] ?? 'Artisan E-tool',
         'payment'      => $o['payment_method'],
         'address'      => $o['shipping_address'],
@@ -209,9 +137,9 @@ foreach ($dbOrders as $o) {
         'note'         => $o['note'] ?? '',
         'tracking'     => [
             ['status' => 'confirmed',  'label' => 'Commande confirmée',     'date' => date('d/m/Y H:i', $createdTs), 'done' => true],
-            ['status' => 'processing', 'label' => 'Préparation en cours',    'date' => in_array($status, ['processing', 'shipped', 'delivered'], true) ? 'En cours' : 'À venir', 'done' => in_array($status, ['processing', 'shipped', 'delivered'], true)],
-            ['status' => 'shipped',    'label' => 'Expédiée par le vendeur', 'date' => in_array($status, ['shipped', 'delivered'], true) ? 'Expédiée' : 'À venir', 'done' => in_array($status, ['shipped', 'delivered'], true)],
-            ['status' => 'delivered',  'label' => 'Livrée',                  'date' => $status === 'delivered' ? date('d/m/Y', $deliveryTs) : 'Prévue le ' . date('d/m/Y', $deliveryTs), 'done' => $status === 'delivered'],
+            ['status' => 'processing', 'label' => 'Préparation en cours',   'date' => in_array($status, ['processing', 'shipped', 'delivered'], true) ? 'En cours' : 'À venir', 'done' => in_array($status, ['processing', 'shipped', 'delivered'], true)],
+            ['status' => 'shipped',    'label' => 'Expédiée par le vendeur','date' => in_array($status, ['shipped', 'delivered'], true) ? 'Expédiée' : 'À venir', 'done' => in_array($status, ['shipped', 'delivered'], true)],
+            ['status' => 'delivered',  'label' => 'Livrée',                 'date' => $status === 'delivered' ? date('d/m/Y', $deliveryTs) : 'Prévue le ' . date('d/m/Y', $deliveryTs), 'done' => $status === 'delivered'],
         ],
     ];
 }
@@ -352,8 +280,8 @@ include '../Includes/Header.php';
 
             <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:1rem;background:#F9FAFB;padding:1rem;border-radius:12px;">
                 <div>
-                    <div style="font-size:.85rem;color:#6B7280;">Sous-total : <?php echo formatPrice($cartSubtotal); ?> + Livraison : 2 500 FCFA</div>
-                    <div style="font-size:1.15rem;font-weight:800;color:#111111;">Total à payer : <?php echo formatPrice($cartSubtotal + 2500); ?></div>
+                    <div style="font-size:.85rem;color:#6B7280;">Sous-total : <?php echo formatPrice($cartSubtotal); ?> + Livraison : <?php echo formatPrice(ORDER_SHIPPING_FEE); ?></div>
+                    <div style="font-size:1.15rem;font-weight:800;color:#111111;">Total à payer : <?php echo formatPrice($cartSubtotal + ORDER_SHIPPING_FEE); ?></div>
                 </div>
                 <button type="submit" class="btn-primary" style="padding:.8rem 1.6rem;font-weight:700;">
                     Confirmer la commande →
@@ -482,13 +410,10 @@ include '../Includes/Header.php';
     <div class="orders-list-full reveal-group">
         <?php foreach ($orders as $order):
             $sm = $statusMeta[$order['status']] ?? $statusMeta['confirmed'];
-            $shop = getShopById($order['shop_id']);
         ?>
         <div class="order-row reveal">
             <div class="order-row__shop-img">
-                <?php if ($shop): ?>
-                <img src="<?php echo e($shop['image']); ?>" alt="<?php echo e($shop['name']); ?>">
-                <?php endif; ?>
+                <img src="<?php echo e($order['shop_image']); ?>" alt="<?php echo e($order['shop_name']); ?>">
             </div>
             <div class="order-row__main">
                 <div class="order-row__top">

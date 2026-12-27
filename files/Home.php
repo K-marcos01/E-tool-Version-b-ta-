@@ -11,6 +11,14 @@ session_start();
 
 /* Chargement de la source de données centrale */
 require_once './Shops-data.php';
+try {
+    $SHOPS_DATA    = getAllShops();
+    $PRODUCTS_DATA = getAllProducts();
+} catch (Throwable $e) {
+    error_log('[E-tool Home] ' . $e->getMessage());
+    $SHOPS_DATA    = [];
+    $PRODUCTS_DATA = [];
+}
 
 /* Inclusion du Header (ouvre <html>, <head>, <body>, affiche navbar) */
 include '../Includes/Header.php';
