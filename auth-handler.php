@@ -6,18 +6,6 @@ require_once __DIR__ . '/config/db.php';
 
 init_secure_session();
 
-/* Déconnexion rapide via GET si lien externe, sinon POST avec CSRF */
-if (isset($_GET['logout'])) {
-    $_SESSION = [];
-    if (ini_get('session.use_cookies')) {
-        $params = session_get_cookie_params();
-        setcookie(session_name(), '', time() - 42000, $params['path'], $params['domain'], $params['secure'], $params['httponly']);
-    }
-    session_destroy();
-    header('Location: /Auth/Login.php');
-    exit();
-}
-
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     header('Location: /Auth/Login.php');
     exit();
@@ -33,23 +21,26 @@ if (!csrf_verify($_POST['csrf_token'] ?? null)) {
 $action      = $_POST['action'] ?? '';
 $redirect_to = safe_redirect_path($_POST['redirect_to'] ?? '/files/Home.php');
 
-/* ════════════════════════════════════════════════════════════
-   ACTION : LOGOUT
-════════════════════════════════════════════════════════════ */
+/* ACTION : LOGOUT */
 if ($action === 'logout') {
     $_SESSION = [];
     if (ini_get('session.use_cookies')) {
         $params = session_get_cookie_params();
-        setcookie(session_name(), '', time() - 42000, $params['path'], $params['domain'], $params['secure'], $params['httponly']);
+        setcookie(session_name(), '', [
+            'expires'  => time() - 42000,
+            'path'     => $params['path'],
+            'domain'   => $params['domain'],
+            'secure'   => $params['secure'],
+            'httponly' => $params['httponly'],
+            'samesite' => $params['samesite'] ?? 'Lax',
+        ]);
     }
     session_destroy();
     header('Location: /Auth/Login.php');
     exit();
 }
 
-/* ════════════════════════════════════════════════════════════
-   ACTION : LOGIN (PDO + password_verify)
-════════════════════════════════════════════════════════════ */
+/* ACTION : LOGIN (PDO + password_verify) */
 if ($action === 'login') {
     $email    = trim(strtolower($_POST['email'] ?? ''));
     $password = $_POST['password'] ?? '';
@@ -97,9 +88,7 @@ if ($action === 'login') {
     }
 }
 
-/* ════════════════════════════════════════════════════════════
-   ACTION : REGISTER (PDO + password_hash)
-════════════════════════════════════════════════════════════ */
+/* ACTION : REGISTER (PDO + password_hash) */
 if ($action === 'register') {
     $name     = trim($_POST['name'] ?? '');
     $email    = trim(strtolower($_POST['email'] ?? ''));

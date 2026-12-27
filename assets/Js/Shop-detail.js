@@ -17,13 +17,13 @@
 (function () {
     'use strict';
 
-    /* ════════════════════════════════════════════════════════
+    /*
        1. SCROLL REVEAL
        ─────────────────────────────────────────────────────
        Observe tous les éléments .reveal et leur ajoute la
        classe .visible quand ils entrent dans le viewport.
        Utilise threshold=0.1 pour déclencher tôt (10% visible).
-    ════════════════════════════════════════════════════════ */
+     */
     function initScrollReveal() {
         const revealElements = document.querySelectorAll('.reveal');
         if (!revealElements.length) return;
@@ -49,7 +49,7 @@
     }
 
 
-    /* ════════════════════════════════════════════════════════
+    /* 
        2. OVERLAY PRODUIT — MOBILE (TAP/CLICK)
        ─────────────────────────────────────────────────────
        Sur les écrans tactiles (hover:none), l'overlay CSS ne
@@ -61,7 +61,7 @@
        - Deuxième tap sur la même card (ou tap ailleurs) → ferme
        - Le bouton "Ajouter au panier" dans l'overlay est
          intercepté séparément (voir section 6)
-    ════════════════════════════════════════════════════════ */
+     */
     function initMobileOverlay() {
         // Détecte si le device est tactile
         const isTouchDevice = window.matchMedia('(hover: none)').matches;
@@ -100,7 +100,7 @@
     }
 
 
-    /* ════════════════════════════════════════════════════════
+    /* 
        3. FILTRES PAR CATÉGORIE
        ─────────────────────────────────────────────────────
        Chaque bouton .filter-btn a un attribut data-category.
@@ -109,7 +109,7 @@
          - Le bouton devient .active
          - On cache les produits qui ne correspondent pas
          - On met à jour le compteur affiché
-    ════════════════════════════════════════════════════════ */
+     */
     function initFilters() {
         const filterBtns = document.querySelectorAll('.filter-btn');
         if (!filterBtns.length) return;
@@ -176,13 +176,13 @@
     }
 
 
-    /* ════════════════════════════════════════════════════════
+    /* 
        4. RECHERCHE EN TEMPS RÉEL
        ─────────────────────────────────────────────────────
        Écoute l'input de recherche #product-search.
        À chaque frappe, relance filterProducts() avec la
        catégorie active courante.
-    ════════════════════════════════════════════════════════ */
+     */
     function initSearch() {
         const searchInput = document.getElementById('product-search');
         if (!searchInput) return;
@@ -202,14 +202,14 @@
     }
 
 
-    /* ════════════════════════════════════════════════════════
+    /* 
        5. TRI DES PRODUITS
        ─────────────────────────────────────────────────────
        Le sélecteur #sort-select permet de trier les produits
        selon : prix croissant, prix décroissant, nom A→Z,
        popularité (note).
        On réordonne physiquement les éléments dans la grille.
-    ════════════════════════════════════════════════════════ */
+     */
     function initSort() {
         const sortSelect = document.getElementById('sort-select');
         if (!sortSelect) return;
@@ -246,7 +246,7 @@
     }
 
 
-    /* ════════════════════════════════════════════════════════
+    /* 
        6. AJOUT AU PANIER
        ─────────────────────────────────────────────────────
        Écoute les clics sur les boutons .overlay__add-btn.
@@ -257,9 +257,8 @@
        Données attendues sur le bouton :
          data-product-id  : ID du produit
          data-product-name: Nom du produit (pour le toast)
-    ════════════════════════════════════════════════════════ */
+     */
     function initAddToCart() {
-        // Délégation d'événement depuis la grille (gère les éléments futurs aussi)
         const grid = document.getElementById('products-grid');
         if (!grid) return;
 
@@ -267,32 +266,40 @@
             const btn = e.target.closest('.overlay__add-btn');
             if (!btn || btn.disabled) return;
 
-            e.stopPropagation(); // Empêche l'ouverture/fermeture de la card mobile
+            e.stopPropagation();
 
             const productId   = btn.dataset.productId;
             const productName = btn.dataset.productName || 'Ce produit';
+            const csrfMeta    = document.querySelector('meta[name="csrf-token"]');
+            const csrfToken   = csrfMeta ? csrfMeta.getAttribute('content') || '' : '';
 
-            // Désactive le bouton pendant la requête (évite double-clic)
             btn.disabled = true;
             btn.innerHTML = '<span>Ajout...</span>';
 
-            // ── Appel AJAX vers le backend ──
             fetch('../add-to-cart.php', {
                 method : 'POST',
-                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-                body   : 'product_id=' + encodeURIComponent(productId) + '&quantity=1',
+                headers: {
+                    'Content-Type': 'application/x-www-form-urlencoded',
+                    'X-CSRF-Token': csrfToken,
+                },
+                body   : 'product_id=' + encodeURIComponent(productId)
+                       + '&quantity=1'
+                       + '&csrf_token=' + encodeURIComponent(csrfToken),
             })
             .then(function (response) {
-                if (!response.ok) throw new Error('Réponse serveur invalide');
-                return response.json();
+                return response.json().then(function (data) {
+                    return { ok: response.ok, data: data };
+                });
             })
-            .then(function (data) {
-                if (data.success) {
-                    // Met à jour le compteur dans la navbar
+            .then(function (res) {
+                const data = res.data || {};
+                if (data.redirect) {
+                    window.location.href = data.redirect;
+                    return;
+                }
+                if (res.ok && data.success) {
                     updateCartBadge(data.cart_count);
-                    // Affiche le toast
                     showToast('✓ ' + productName + ' ajouté au panier');
-                    // Rétablit le bouton
                     btn.disabled = false;
                     btn.innerHTML = '<svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M3 3h2l.4 2M7 13h10l4-8H5.4"/></svg> Ajouté !';
                     setTimeout(function () {

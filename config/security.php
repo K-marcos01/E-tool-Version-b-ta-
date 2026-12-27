@@ -47,7 +47,7 @@ function csrf_token(): string
 }
 
 /**
- * Vérifie le jeton CSRF soumis en POST en temps constant
+ * Vérifie le jeton CSRF soumis en POST/Header en temps constant
  */
 function csrf_verify(?string $token): bool
 {
@@ -59,28 +59,35 @@ function csrf_verify(?string $token): bool
 }
 
 /**
- * Valide une URL de redirection interne (empêche les failles Open Redirect)
+ * Valide une URL de redirection interne (empêche les failles Open Redirect et CRLF)
  */
 function safe_redirect_path(?string $target, string $default = '/files/Home.php'): string
 {
     $target = trim((string)$target);
-    if ($target === '') {
+    if ($target === '' || preg_match('/[\r\n\x00-\x1F\x7F\\\\]/', $target)) {
         return $default;
     }
 
     // Corrige les anciens liens relatifs hérités de Int_Clients
     $target = str_replace(['../Int_Clients/', 'Int_Clients/'], '/files/', $target);
 
-    // Rejette toute URL externe (http://, https://, //, javascript:, etc.)
+    // Rejette toute URL externe, protocol-relative (//) ou schéma non HTTP(S) (javascript:, data:, etc.)
     if (preg_match('#^(?:[a-z][a-z0-9+.-]*:|//)#i', $target)) {
         $parsed = parse_url($target);
-        $host   = $parsed['host'] ?? '';
-        $currentHost = $_SERVER['HTTP_HOST'] ?? '';
-        if ($host !== '' && strcasecmp($host, $currentHost) !== 0) {
+        $scheme = strtolower($parsed['scheme'] ?? '');
+        if (!in_array($scheme, ['http', 'https'], true)) {
             return $default;
         }
-        $path  = $parsed['path'] ?? '/files/Home.php';
-        $query = isset($parsed['query']) ? '?' . $parsed['query'] : '';
+
+        $host            = $parsed['host'] ?? '';
+        $currentHost     = $_SERVER['HTTP_HOST'] ?? '';
+        $currentHostName = explode(':', $currentHost)[0];
+        if ($host === '' || $currentHostName === '' || strcasecmp($host, $currentHostName) !== 0) {
+            return $default;
+        }
+
+        $path   = $parsed['path'] ?? '/files/Home.php';
+        $query  = isset($parsed['query']) ? '?' . $parsed['query'] : '';
         $target = $path . $query;
     }
 
@@ -89,6 +96,10 @@ function safe_redirect_path(?string $target, string $default = '/files/Home.php'
         $target = '/' . ltrim(substr($target, 3), '/');
     } elseif (!str_starts_with($target, '/')) {
         $target = '/' . ltrim($target, '/');
+    }
+
+    if (str_starts_with($target, '//')) {
+        return $default;
     }
 
     return $target;

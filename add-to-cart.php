@@ -13,6 +13,13 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     exit();
 }
 
+$csrfToken = $_POST['csrf_token'] ?? ($_SERVER['HTTP_X_CSRF_TOKEN'] ?? null);
+if (!csrf_verify(is_string($csrfToken) ? $csrfToken : null)) {
+    http_response_code(403);
+    echo json_encode(['success' => false, 'message' => 'Session expirée ou jeton CSRF invalide. Rechargez la page.']);
+    exit();
+}
+
 /* Vérification d'authentification */
 if (!isset($_SESSION['user_id'])) {
     $shopUrl     = safe_redirect_path($_SERVER['HTTP_REFERER'] ?? '/files/Home.php');
@@ -81,7 +88,7 @@ try {
     echo json_encode([
         'success'    => true,
         'cart_count' => $cartCount,
-        'message'    => e($product['name']) . ' ajouté au panier.',
+        'message'    => $product['name'] . ' ajouté au panier.',
     ]);
 } catch (Throwable $e) {
     error_log('[E-tool Cart] ' . $e->getMessage());

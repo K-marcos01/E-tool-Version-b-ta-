@@ -16,6 +16,7 @@ $logoUrl      = '../Img/' . rawurlencode("Dynamic 'E' Logo for E-tool Project.pn
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="description" content="Marketplace artisanale — Découvrez des créateurs locaux uniques.">
+    <meta name="csrf-token" content="<?php echo e(csrf_token()); ?>">
     <title>E-tool</title>
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
