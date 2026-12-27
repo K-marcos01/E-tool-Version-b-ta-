@@ -30,21 +30,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $pwdNew      =$_POST['password_new'] ?? '';
 
         $errors = [];
-        if (mb_strlen($name) < 2) {$errors[] = 'Le nom doit contenir au moins 2 caractères.';
+        if (mb_strlen($name) < 2) {
+            $errors[] = 'Le nom doit contenir au moins 2 caractères.';
         }
-        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {$errors[] = 'Adresse e-mail invalide.';
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            $errors[] = 'Adresse e-mail invalide.';
         }
 
         $newHash = null;
-        if ($pwdNew !== '' \vert{}\vert{}$pwdCurrent !== '') {
-            if (strlen($pwdNew) < 8) {$errors[] = 'Le nouveau mot de passe doit contenir au moins 8 caractères.';
+        if ($pwdNew !== '' || $pwdCurrent !== '') {
+            if (strlen($pwdNew) < 8) {
+                $errors[] = 'Le nouveau mot de passe doit contenir au moins 8 caractères.';
             } else {
-                $pwdStmt =$pdo->prepare('SELECT password_hash FROM users WHERE id = :id LIMIT 1');
-                $pwdStmt->execute([':id' =>$userId]);
+                $pwdStmt = $pdo->prepare('SELECT password_hash FROM users WHERE id = :id LIMIT 1');
+                $pwdStmt->execute([':id' => $userId]);
                 $currentHash = (string)$pwdStmt->fetchColumn();
 
-                if ($currentHash === '' \vert{}\vert{} !password_verify($pwdCurrent, $currentHash)) {$errors[] = 'Le mot de passe actuel est incorrect.';
+                if ($currentHash === '' || !password_verify($pwdCurrent, $currentHash)) {
+                    $errors[] = 'Le mot de passe actuel est incorrect.';
                 } else {
+                    $newHash = password_hash($pwdNew, PASSWORD_BCRYPT);
+                }
+            }
                     $newHash = password_hash($pwdNew, PASSWORD_BCRYPT);
                 }
             }
